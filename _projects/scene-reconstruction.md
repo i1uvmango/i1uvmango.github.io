@@ -1,15 +1,15 @@
 ---
 title: "Physics-Grounded World Model — 주행 영상을 에이전트의 훈련장으로"
-lede: "영상 생성 world model은 사실적이지만 부딪힐 수 없다. 주행 한 번을 명시적인 3D 월드(보이는 것 + 충돌 형상)로 재구성해, 그 위에서 주행 에이전트를 폐루프로 돌렸다. 생성 모델은 월드의 본체가 아니라 보조로 쓴다."
+lede: "영상 생성 world model은 사실적이지만 부딪힐 수 없다. 공개 주행 데이터(Alpamayo)를 물리가 깔린 명시적 3D 월드로 재구성하고, 그 위에서 주행 에이전트를 폐루프로 돌렸다. 그리고 장면마다 몇 시간씩 걸리던 재구성을 feed-forward(STORM)로 수 초까지 끌어내렸다."
 category: robotics
 order: 2
-tags: ["3DGS", "2DGS", "Real2Sim", "Genesis Nyx", "Difix", "STORM"]
+tags: ["3DGS", "STORM", "Feed-forward", "Alpamayo", "Genesis Nyx", "Real2Sim"]
 repo: "https://github.com/i1uvmango/Genesis_AI_Sim2real_Real2sim"
 thumb: /assets/scene_recon/weather_sheet.jpg
 hero: /assets/scene_recon/weather_sheet.jpg
-hero_alt: "같은 재구성 씬을 맑음·흐림·비·안개·노을로 렌더한 날씨 변화 시트"
-hero_caption: "같은 Gaussian 월드 하나를 재학습 없이 날씨 5종으로 렌더한 것. 월드가 명시적이면 조건은 렌더 단계에서 바꿀 수 있다."
-summary: "주행 1회 영상·LiDAR로 372m 도로를 물리 충돌이 깔린 명시적 3D 월드로 재구성. Genesis 폐루프 주행, 재학습 없는 날씨 변환까지. Tesla의 암시적(영상 생성) 노선과 대비되는 명시적 world model 연구."
+hero_alt: "같은 Alpamayo 재구성 월드를 맑음·흐림·비·안개·노을로 렌더한 날씨 변화 시트"
+hero_caption: "같은 Gaussian 월드 하나를 재학습 없이 날씨 5종으로 렌더한 것. 월드가 명시적이면 조건은 렌더 단계에서 바꿀 수 있다 — 에이전트에게는 같은 도로의 다른 날씨 훈련 데이터가 된다."
+summary: "NVIDIA 공개 주행 데이터 Alpamayo를 물리 충돌이 깔린 명시적 3D 월드로 재구성해 Genesis에서 폐루프 주행. 장면별 최적화(1.76시간/장면)를 STORM feed-forward로 fine-tune해 nuScenes zero-shot 깊이 오차 0.51→0.25로 개선. Tesla의 암시적(영상 생성) 노선과 대비되는 명시적 world model 연구."
 ---
 
 ## World model에는 두 갈래가 있다
@@ -18,98 +18,114 @@ summary: "주행 1회 영상·LiDAR로 372m 도로를 물리 충돌이 깔린 �
 
 | | 암시적 — 영상 생성 | 명시적 — 3D 재구성 + 물리 |
 |---|---|---|
-| 대표 | Tesla Neural World Simulator, Reality View | 우리, NVIDIA NuRec 계열 |
+| 대표 | Tesla Neural World Simulator · Reality View | 우리, NVIDIA NuRec·STORM 계열 |
 | 장점 | 사실적, 데이터만 있으면 무한 생성 | **충돌·접촉이 있다** — 에이전트가 부딪히고 배운다 |
-| 약점 | 물리 collider가 없음 | 장면별 재구성 비용, novel view 품질 |
+| 약점 | 물리 collider가 없음 | 장면별 재구성 비용, 경로 밖 시점 품질 |
 
-영상 생성은 화면을 만들 뿐 바퀴가 닿을 노면이 없다. 우리는 **에이전트가 들어가 달릴 수 있는 명시적 월드**를 택했고, 생성 모델은 그 월드를 보조하는 자리에만 뒀다. 이 분업이 이 프로젝트의 경쟁 포인트다.
+영상 생성은 화면을 만들 뿐 바퀴가 닿을 노면이 없다. 우리는 **에이전트가 들어가 달릴 수 있는 명시적 월드**를 택했다. 이 연구의 두 축은 분명하다 — ① 주행 영상 한 번으로 그 월드를 만들고, ② 생성 모델은 월드의 본체가 아니라 보조로만 쓴다. 이 분업이 경쟁 포인트다.
 
-## 주행 영상 한 번 → 3D 재구성
+## 주행 영상 → 명시적 3D 월드
 
-재료는 소박하다. 360도 카메라 1대와 VLP-16 LiDAR로 도심 372m를 **한 번** 주행한 데이터. 이것을 세 층의 분업으로 월드로 만든다.
+재료는 NVIDIA가 공개한 자율주행 데이터셋 **Alpamayo**(PhysicalAI-AV)의 한 clip — 카메라 여러 대와 LiDAR로 도심을 주행한 20초 구간. 이것을 세 층의 분업으로 월드로 만든다.
 
 > **큰 틀은 지도가, 세부는 LiDAR가, 색은 사진이 맡는다.**
 
 | 층 | 출처 | 맡는 것 |
 |---|---|---|
-| 큰 틀 | 정밀도로지도 · V-World 건물 | 절대 좌표, 차도·차선, 못 본 건물 뒷면 |
+| 큰 틀 | HD map · 건물 외곽 | 절대 좌표, 차도·차선, 못 본 건물 뒷면 |
 | 세부 형상 | LiDAR | 노면 요철, 연석, 나무, 건물 앞면 |
-| 색·질감 | 360 영상 (4방향 가상 카메라) | 바닥은 mesh 위 2DGS, 나무·건물은 자유 3DGS |
+| 색·질감 | 주행 영상 | 바닥은 mesh 위 2DGS, 나무·건물은 자유 3DGS |
 
-<img src="https://raw.githubusercontent.com/i1uvmango/Genesis_AI_Sim2real_Real2sim/main/car_test/res_wjdaksry/1018/adi_3dgs_4views.gif" alt="360 영상 하나를 4방향 가상 카메라로 잘라 학습한 3DGS 씬 탐색" loading="lazy">
+<video autoplay loop muted playsinline preload="metadata" width="100%" poster="/assets/scene_recon/alpamayo_photo_vs_render.jpg">
+  <source src="/assets/scene_recon/alpamayo_drive.mp4" type="video/mp4">
+</video>
 
-*360 영상 한 대를 4방향으로 잘라 학습한 3DGS 씬. 학습 제외 프레임 기준 PSNR 23.63dB.*
+*Alpamayo 전체 clip을 재구성한 월드 주행. 장면별 최적화(v4) 기준 학습 제외 시점 PSNR 22.55, SSIM 0.821.*
 
-지도를 기준 좌표로 쓰는 이유는 단순하다 — LiDAR 궤적은 스캔을 이어 붙여 거리가 길수록 오차가 쌓이지만, 지도는 측량된 절대 좌표라 372m 끝에서도 틀어지지 않는다.
+실제 사진과 재구성 결과를 같은 시점에서 비교하면 — 도로·차선·건물 구조가 재현되고, 움직이는 차량은 마스크로 빠진다:
 
-## Physics-grounded — 보이는 것과 부딪히는 것을 한 월드에
+<img src="/assets/scene_recon/alpamayo_photo_vs_render.jpg" alt="Alpamayo 실제 사진과 재구성 렌더 비교" loading="lazy">
 
-3DGS는 visual layer다. 예쁘게 보여도 차는 뚫고 떨어진다. 그래서 화면과 별개로 **충돌 mesh(collider)를 같은 월드에 정합**하는 것이 이 연구의 절반이다.
+## Physics-grounded — 에이전트가 들어가 달린다
 
-LiDAR 노면을 그대로 쓰면 요철 때문에 출발 직후 전복한다(진행률 4.8%). OSM·정밀도로지도의 도로 방향을 따라 1m 단면마다 2차 곡선으로 노면을 평탄화하자:
+3DGS는 visual layer다. 예쁘게 보여도 차는 뚫고 떨어진다. 그래서 화면(Gaussian)과 **충돌 mesh(collider)를 같은 좌표에 정합**해 한 몸으로 움직이게 하는 것이 이 월드의 핵심이다. 화면은 Genesis의 Gaussian 렌더러 **Nyx**가, 물리는 collider가 맡는다.
 
-<img src="https://raw.githubusercontent.com/i1uvmango/Genesis_AI_Sim2real_Real2sim/main/car_test/res_wjdaksry/1104/before_after.gif" alt="OSM 기반 노면 평탄화 전후" loading="lazy">
+그 위에서 **Alpamayo 주행 모델을 폐루프로** 돌렸다. 고리는 이렇다 — ① 맵을 차의 카메라 포즈에서 렌더하고 → ② 주행 모델이 그 화면을 보고 주행 궤적과 추론(CoT)을 내고 → ③ 그 궤적대로 차가 움직여 다음 프레임을 만든다. 모델의 조작이 다음 입력 화면을 바꾸는, 영상 생성 월드로는 할 수 없는 명시적 월드만의 증명이다.
 
-| 지표 (74.2m 경로) | 원본 LiDAR 노면 | 지도 평탄화 후 |
-|---|---:|---:|
-| 완주 | 실패 (출발 직후 전복) | **완주 (진행률 99.4%)** |
-| 경로 이탈 RMSE | — | **0.4cm** |
-| 네 바퀴 접촉률 | 0% | **100%** |
-| 차체 상하 가속 (95%) | — | 0.14 m/s² |
+<video controls muted playsinline preload="none" width="100%" poster="/assets/scene_recon/realityview_equiv.jpg">
+  <source src="/assets/scene_recon/cot_closedloop.mp4" type="video/mp4">
+</video>
 
-화면은 Genesis의 Gaussian 렌더러 **Nyx**가 그린다. 물리는 collider, 화면은 Gaussian — 두 표현이 같은 좌표에서 한 몸으로 움직인다.
+*우리 월드 안에서 Alpamayo 모델이 직접 주행하는 폐루프. 화면에 모델의 계획 궤적·신호 판단·CoT 추론 문장이 함께 뜬다. 마주 오는 차량 구간을 통과한다.*
 
-<img src="https://raw.githubusercontent.com/i1uvmango/Genesis_AI_Sim2real_Real2sim/main/car_test/res_wjdaksry/1113/seq60_b80_genesis_nyx_collider.gif" alt="Genesis Nyx 화면과 collider 비교 주행" loading="lazy">
-
-*왼쪽이 바퀴가 실제로 닿는 collider, 오른쪽이 같은 순간의 Nyx 화면. 폐루프 주행 40.4m, 경로 오차 최대 1.8cm.*
-
-이 구조는 우리 데이터에만 묶이지 않는다. NVIDIA 공개 주행 데이터 **Alpamayo**의 clip에도 같은 파이프라인을 적용해 전체 구간을 재구성했고, 그 위에서 주행을 돌렸다 — 명시적 월드는 **에이전트가 실제로 들어가 달릴 수 있다**는 존재 증명이다.
-
-<img src="https://raw.githubusercontent.com/i1uvmango/Genesis_AI_Sim2real_Real2sim/main/car_test/res_wjdaksry/1119/alpamayo_full_clip_drive.gif" alt="Alpamayo 전체 구간 재구성 씬 주행" loading="lazy">
+여기서 한계도 분명해진다. 학습 카메라가 지나간 경로 위에서는 선명하지만, **차로를 바꿔 경로를 벗어나면 화질이 무너진다**. 에이전트 훈련에는 바로 그 "벗어난 시점"이 필요하다. 이 문제가 뒤의 두 절을 끌고 간다.
 
 ## 생성 모델의 자리 — 본체가 아니라 보조
 
-생성 모델을 안 쓰는 것이 아니다. **월드의 기하를 건드리지 않는 자리**에만 쓴다.
+생성 모델을 안 쓰는 게 아니다. **기하는 언제나 명시적으로 두고**, 생성은 그 위를 덮는 자리에만 쓴다.
 
-- **Difix 증류 (학습 중에만)** — 학습 카메라가 지나가지 않은 시점의 렌더를 diffusion 모델로 고쳐 학습 데이터에 되돌려 넣는다. 최종 렌더에 생성 모델을 덧씌우지는 않는다 — 화면에 보이는 것은 끝까지 학습된 3D 월드 자체다.
-- **날씨 합성 (렌더 뒤에만)** — 맑은 날 한 번 찍은 월드를 재학습 없이 맑음·흐림·비·안개·노을로 바꾼다. 절차적 하늘, 깊이 안개, 젖은 노면 반사를 렌더 출력에 합성할 뿐 Gaussian은 그대로다. 비 렌더 기준 프레임당 약 39ms(RTX 4090).
+- **Difix 증류 (학습 중)** — 경로 밖 시점의 깨진 렌더를 diffusion 모델로 고쳐 학습 데이터에 되돌려 넣어, 맵 자체의 경로 밖 품질을 올린다.
+- **실시간 Difix3D+ (렌더 뒤, 선택)** — Tesla Reality View에 대응하는 구성. 매 프레임 맵 렌더를 Difix에 한 번 통과시켜 노면 글자·창문·하늘 경계를 사진에 가깝게 다듬는다(렌더 약 21ms + 보정 약 76ms/프레임). 다만 PSNR은 17.72→17.42로 떨어진다 — 실제와 다른 세부를 그려 넣는 대가다. 그래서 화면 품질용 선택지일 뿐, **그 아래 기하와 물리는 항상 명시적 맵이 쥐고 있다.**
+- **날씨 합성 (렌더 뒤)** — 맑은 날 한 번 찍은 월드를 재학습 없이 맑음·흐림·비·안개·노을로 바꾼다(위 히어로 이미지). 절차적 하늘·깊이 안개·젖은 노면 반사를 렌더 출력에 합성할 뿐 Gaussian은 그대로. 같은 도로의 다른 날씨 — 에이전트에게는 공짜로 늘어난 훈련 조건이다.
 
-경로 전체를 실제 사진 / 기존 구성(k0) / 바닥 2DGS+자유 3DGS(k4) / 거리뷰 보강(k5) 4행으로 비교한 영상:
+## STORM — 장면별 최적화에서 feed-forward로
 
-<video controls preload="none" width="100%" src="https://github.com/user-attachments/assets/37457825-71d8-4185-8d00-161d36722ad3"></video>
+가장 큰 병목은 속도다. 장면 하나를 재구성하는 데 **1.76시간**이 든다(RTX 4090). 월드를 데이터셋 규모로 찍어내려면 이대로는 안 된다. 그래서 feed-forward 모델 **STORM**(ICLR 2025, 100M 파라미터 — 사진 12장을 한 번 통과시켜 2초 구간의 Gaussian을 바로 출력)으로 방향을 틀었다.
 
-*위에서부터 실제 사진, k0, k4, k5 — 372m 전경로 300프레임.*
+공개 STORM 가중치(Waymo 앞 3대로 학습)를 Alpamayo에 그대로 쓰면 2초 구간을 **160ms**에 만들지만 PSNR 17.8, 깊이가 LiDAR보다 1.4배 멀게 나온다 — Waymo 카메라 배치에 맞춰 거리 감각을 배웠기 때문이다. 그래서 **우리 카메라 배치(사방 5대)로 fine-tune**했다.
+
+<video autoplay loop muted playsinline preload="metadata" width="100%" poster="/assets/scene_recon/nuscenes_storm.jpg">
+  <source src="/assets/scene_recon/storm_finetune_compare.mp4" type="video/mp4">
+</video>
+
+*STORM fine-tune 전(위)과 후(아래). Alpamayo 50개 clip·사방 5대·20,000 step·약 20시간·RTX 4090 1대.*
+
+| fine-tune 효과 | 전 | 후 |
+|---|---:|---:|
+| 검증 clip PSNR | 17.16 | **22.27** (정면 24.89 — 논문의 nuScenes 24.90과 동급) |
+| 학습에 안 쓴 clip | 16.46 | 21.85 |
+| **한 번도 안 본 nuScenes mini** | 20.55 | 22.04 |
+| nuScenes 정면 깊이 오차 (AbsRel) | 0.51 | **0.25** |
+
+한 번도 본 적 없는 nuScenes에서 깊이 오차가 절반으로 준 것 — prior가 실제로 일반화한다는 신호다.
+
+핵심 질문은 경로 밖 시점이다. 정면 카메라를 옆으로 0·1·2·3m 옮겨 LiDAR 깊이 오차(AbsRel)를 쟀다:
+
+| 정면 좌측 이동 | 0m | 1m | 2m | 3m |
+|---|---:|---:|---:|---:|
+| fine-tune 전 STORM | 0.887 | 0.893 | 0.957 | 1.073 |
+| **fine-tune 후 STORM** | 0.197 | 0.206 | 0.242 | 0.303 |
+| 장면별 맵 (1.76h/장면) | 0.130 | 0.129 | 0.137 | 0.157 |
+
+fine-tune이 경로 밖 오차를 4배 이상 줄여 장면별 맵에 바짝 붙였다 — **장면당 1.76시간이 2초 구간당 160ms로**. 아직 2m 넘게 벗어나면 장면별 맵보다 빨리 무너지고, 입력 해상도(240×160)·자기 차 본넷 잔상이 남는다. 다음 연구 지점은 **경로 밖 시점을 학습 신호로 직접 넣고, 렌더 보정기를 feed-forward 고리에 묶는 것** — 시뮬레이터에서 사진 없이 포즈만으로 월드를 생성하기 위한 조건이다.
+
+<video controls muted playsinline preload="none" width="100%" poster="/assets/scene_recon/storm_vs_perscene_frames.jpg">
+  <source src="/assets/scene_recon/storm_vs_perscene.mp4" type="video/mp4">
+</video>
+
+*feed-forward STORM(좌)과 장면별 최적화(우). 속도 수천 배 차이를, 품질 격차를 좁히며 메워 가는 중.*
 
 ## Tesla와 같은 지점에서, 다른 길
 
-2026년 11월 Tesla가 배포한 FSD v15 **Reality View**는 운전자 화면을 실시간 생성 영상으로 바꿔 화제가 됐다. 공개 자료를 분해해 우리 위치를 확인했다.
+2026년 11월 Tesla가 배포한 FSD v15 **Reality View**는 운전자 화면을, 차 위 가상 카메라에서 본 사실적인 실시간 생성 영상으로 바꿔 화제가 됐다. 손가락으로 화면을 돌리면 시점이 바뀐다 — 3D 장면 없이 영상 생성 모델이 그린다. 우리 월드에서 같은 동작을 재현해봤다: 맵에서 카메라를 추종 시점 → 위 → 옆 100° → 탑뷰로 돌리며 렌더하고, 필요하면 Difix3D+로 다듬는다.
 
-| | Tesla | 우리 |
-|---|---|---|
-| 사실적 화면 | Reality View — **2D 영상 생성** (diffusion, 18Hz) | 3D Gaussian 렌더 그대로 |
-| 3D 재구성 | GGS — feed-forward, 약 220ms | 장면별 최적화 + LiDAR·지도 초기화 |
-| **물리** | **없음 (영상만 생성)** | **Genesis collider — 폐루프 주행 가능** |
-| 데이터 | 차량 함대, 하루 500년 분량 | 주행 1회, 카메라 1대 |
+<video controls muted playsinline preload="none" width="100%">
+  <source src="/assets/scene_recon/viewswitch.mp4" type="video/mp4">
+</video>
 
-흥미로운 건 진단의 수렴이다. Tesla는 "차량 움직임은 거의 직선이라 장면별 3DGS는 새 시점에서 깨진다"고 발표했는데(ICCV 2025), 우리도 같은 결론을 수치로 찍었다 — 한 번의 직선 주행에서 나무를 본 시선 각도 중앙값은 **8.7°**. 이 각도로는 어떤 최적화도 novel view를 살리지 못한다.
+*주행 중 시점 전환. 추종 시점까지는 맵이 유지되고, 본 적 없는 각도로 크게 돌리면 번진다(명시적 맵의 정직한 한계). 자차는 Genesis 차량 mesh로 함께 렌더된다.*
 
-<img src="/assets/scene_recon/k5_buildings.jpg" alt="실제 사진과 k5 렌더의 건물 비교 — 학습 제외 시점" loading="lazy">
+공개 자료를 분해해 우리 위치를 표로 정리했다.
 
-*위가 실제 사진, 아래가 렌더(학습 제외 시점). 정면 건물은 창문 격자까지 나오지만, 시선 각도가 좁은 길 건너편은 무너진다 — 한계를 수치로 측정한 지점.*
+| | Tesla Reality View | 우리 — 맵 + Difix3D+ | 다음 — STORM |
+|---|---|---|---|
+| 3D 방식 | 영상 생성 (명시적 맵 없음, 추정) | 명시적 3DGS 맵 | feed-forward 맵 |
+| **물리 collider** | **없음 (영상만)** | **있음 — 폐루프 주행** | **있음** |
+| 장면 준비 | 없음 | 1.76시간/장면 | **160ms/2초 구간** |
+| 프레임당 | ~28ms (36fps) | ~21ms (+보정 76ms) | ~21ms |
+| 폐루프 | World Simulator (별도) | 됨 (Alpamayo CoT) | fine-tune 후 |
 
-Tesla의 해법은 함대 데이터로 미리 학습한 prior였고, 사실적 화면은 아예 3D를 포기한 영상 생성이었다. 우리는 반대로 **물리를 포기하지 않는다**. Tesla 공식 영상은 [FSD v15 소개](https://x.com/Tesla/status/2124222447855743019)와 [ICCV 2025 발표](https://www.youtube.com/watch?v=IRu-cPkpiFk)에서 볼 수 있다 — 나란히 놓고 보면, 그들의 화면에는 부딪힐 것이 없고 우리 화면에는 있다.
-
-## 다음 수 — 명시적 월드를 feed-forward로 찍어내기
-
-장면별 최적화는 블록 하나에 수십 분이 든다. 이 병목을 Tesla GGS와 같은 방향 — **미리 학습한 feed-forward 재구성** — 으로 푸는 실험을 진행 중이다. 공개 모델 STORM(100M, feed-forward 3DGS)을 Alpamayo 주행 clip 50개·5카메라로 fine-tune한 결과:
-
-| 지표 | fine-tune 전 | 후 |
-|---|---:|---:|
-| 검증 PSNR | 17.16 | **22.27** (정면 24.89 — 논문의 nuScenes 24.90과 동급) |
-| 한 번도 안 본 nuScenes mini | 20.55 | **22.04** (정면 깊이 AbsRel 0.51 → 0.25) |
-| 재구성 시간 | 장면별 맵 1.76시간 | **2초 구간당 160ms** |
-
-궤적을 옆으로 벗어난 시점에서는 아직 장면별 맵이 우위다(3m 이탈 시 AbsRel 0.303 vs 0.157). **빠른 feed-forward로 월드의 뼈대를 만들고, 물리와 세부는 명시적으로 유지하는 것** — 그것이 이 연구가 가는 방향이다.
+방향의 수렴이 흥미롭다. Tesla는 "차량 움직임은 거의 직선이라 장면별 3DGS는 새 시점에서 깨진다"며 feed-forward(GGS)로 갔고(ICCV 2025), 우리도 같은 진단 끝에 STORM feed-forward로 갔다. 결정적 차이는 하나다 — **Tesla는 사실적 화면을 위해 3D와 물리를 포기(영상 생성)했고, 우리는 물리 collider를 끝까지 유지한다.** 그들의 화면에는 부딪힐 것이 없고, 우리 화면에는 있다. Tesla 공식 자료는 [FSD v15 소개](https://x.com/Tesla/status/2124222447855743019)와 [ICCV 2025 발표](https://www.youtube.com/watch?v=IRu-cPkpiFk)에서 볼 수 있다.
 
 ---
 

@@ -14,7 +14,7 @@ layout: default
       {%- if page.award %}<span class="tag hot">{{ page.award }}</span>{% endif -%}
       {%- for t in page.tags %}<span class="tag">{{ t }}</span>{% endfor -%}
       {%- if page.repo %}<a href="{{ page.repo }}">GitHub ↗</a>{% endif -%}
-      {%- if page.demo %}<a href="{{ page.demo }}">Play ↗</a>{% endif -%}
+      {%- if page.demo %}<a href="{{ page.demo }}">{{ page.demo_label | default: 'Play ↗' }}</a>{% endif -%}
     </div>
   </header>
 

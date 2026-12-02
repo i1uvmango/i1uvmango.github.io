@@ -5,12 +5,18 @@ category: robotics
 order: 2
 tags: ["3DGS", "STORM", "Feed-forward", "Alpamayo", "Genesis Nyx", "Real2Sim"]
 repo: "https://github.com/i1uvmango/Genesis_AI_Sim2real_Real2sim"
+demo: "https://i1uvmango.github.io/Genesis_AI_Sim2real_Real2sim/"
+demo_label: "라이브 기록 ↗"
 thumb: /assets/scene_recon/weather_sheet.jpg
 hero: /assets/scene_recon/weather_sheet.jpg
 hero_alt: "같은 Alpamayo 재구성 월드를 맑음·흐림·비·안개·노을로 렌더한 날씨 변화 시트"
 hero_caption: "같은 Gaussian 월드 하나를 재학습 없이 날씨 5종으로 렌더한 것. 월드가 명시적이면 조건은 렌더 단계에서 바꿀 수 있다 — 에이전트에게는 같은 도로의 다른 날씨 훈련 데이터가 된다."
 summary: "NVIDIA 공개 주행 데이터 Alpamayo를 물리 충돌이 깔린 명시적 3D 월드로 재구성해 Genesis에서 폐루프 주행. 장면별 최적화(1.76시간/장면)를 STORM feed-forward로 fine-tune해 nuScenes zero-shot 깊이 오차 0.51→0.25로 개선. Tesla의 암시적(영상 생성) 노선과 대비되는 명시적 world model 연구."
 ---
+
+<div class="callout" markdown="1">
+🚗 **라이브 연구 기록** — 이 글은 요약본이다. 날짜별 진행 기록과 더 많은 주행·재구성 영상은 인터랙티브 사이트 <b><a href="https://i1uvmango.github.io/Genesis_AI_Sim2real_Real2sim/">Real Drive to Closed-Loop Scene ↗</a></b> 에서 직접 볼 수 있다.
+</div>
 
 ## World model에는 두 갈래가 있다
 
@@ -129,4 +135,4 @@ fine-tune이 경로 밖 오차를 4배 이상 줄여 장면별 맵에 바짝 붙
 
 ---
 
-광운대학교 Deep Imaging & Graphics Lab (2026.09–). 제어 정책 쪽 이야기는 [Genesis Real2Sim]({{ '/projects/genesis-real2sim/' | relative_url }}) 글에서 이어진다.
+광운대학교 Deep Imaging & Graphics Lab (2026.09–). 날짜별 전체 기록은 [라이브 사이트](https://i1uvmango.github.io/Genesis_AI_Sim2real_Real2sim/)에, 제어 정책 쪽 이야기는 [Genesis Real2Sim]({{ '/projects/genesis-real2sim/' | relative_url }}) 글에서 이어진다.

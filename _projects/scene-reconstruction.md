@@ -42,11 +42,15 @@ summary: "NVIDIA 공개 주행 데이터 Alpamayo를 물리 충돌이 깔린 명
 | 세부 형상 | LiDAR | 노면 요철, 연석, 나무, 건물 앞면 |
 | 색·질감 | 주행 영상 | 바닥은 mesh 위 2DGS, 나무·건물은 자유 3DGS |
 
-<video autoplay loop muted playsinline preload="metadata" width="100%">
+<video autoplay loop muted playsinline preload="metadata" width="100%" poster="/assets/scene_recon/alpamayo_photo_vs_render.jpg">
   <source src="/assets/scene_recon/alpamayo_drive.mp4" type="video/mp4">
 </video>
 
 *Alpamayo 전체 clip을 재구성한 월드 주행. 장면별 최적화(v4) 기준 학습 제외 시점 PSNR 22.55, SSIM 0.821.*
+
+실제 사진과 재구성 결과를 같은 시점에서 비교하면 — 도로·차선·건물 구조가 재현되고, 움직이는 차량은 마스크로 빠진다:
+
+<img src="/assets/scene_recon/alpamayo_photo_vs_render.jpg" alt="Alpamayo 실제 사진과 재구성 렌더 비교" loading="lazy">
 
 ## Physics-grounded — 에이전트가 들어가 달린다
 
